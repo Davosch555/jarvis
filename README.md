@@ -4,8 +4,6 @@ An always-on glass assistant for macOS. Press **⌥ Space** anywhere and a small
 appears on top of whatever you are doing. It answers with Claude through Claude Code on your Mac,
 using your existing Claude sign-in — no API key, no separate account.
 
-Website: https://jarvis-for-claude.vercel.app
-
 ![Jarvis chat window](docs/chat.png)
 
 ![Jarvis bar with the model slider](docs/bar.png)
@@ -140,7 +138,6 @@ The glass look is the system blur (`NSVisualEffectView`) with highlights drawn o
 | `Sources/Language.swift` | English / German texts (`L(de, en)`) |
 | `Sources/Transcript.swift` | Deleting a chat's `claude` transcript when the chat ends |
 | `Resources/AppIcon.icns` | The app icon |
-| `website/` | The website (static; `node website/build.mjs` regenerates the pages from `website/src`) |
 
 ## License
 

@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://jarvis-for-claude.vercel.app/sitemap.xml
