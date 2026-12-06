@@ -12,6 +12,7 @@ ID="local.jarvis.assistant"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 swiftc -O -swift-version 5 \
     -target "$(uname -m)-apple-macos14.0" \
@@ -22,11 +23,13 @@ swiftc -O -swift-version 5 \
 # accessibility permissions to the exact build, so every rebuild asks for them again.
 # With STABLE_SIGNATURE=1 the signature names the app by its identifier instead, and the
 # permissions survive rebuilds. The price: any program on this Mac that signs itself with the
-# same identifier would get those permissions too. Handy while developing, your call otherwise.
+# same identifier would get those permissions too. Handy while developing; never for a build you hand out.
+# --options runtime (hardened runtime) stops other programs from injecting code into Jarvis
+# (e.g. via DYLD_INSERT_LIBRARIES) to borrow its screen recording and accessibility permissions.
 if [ "${STABLE_SIGNATURE:-0}" = "1" ]; then
-    codesign --force --sign - --identifier "$ID" \
+    codesign --force --sign - --options runtime --identifier "$ID" \
         -r="designated => identifier \"$ID\"" "$APP" >/dev/null 2>&1
 else
-    codesign --force --sign - --identifier "$ID" "$APP" >/dev/null 2>&1
+    codesign --force --sign - --options runtime --identifier "$ID" "$APP" >/dev/null 2>&1
 fi
 echo "Fertig: $(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"

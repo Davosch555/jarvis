@@ -205,6 +205,11 @@ struct MarkdownView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Links in answers come from the model (and so, indirectly, from web pages it read):
+        // only web and mail links open; file:, app and other custom schemes are ignored.
+        .environment(\.openURL, OpenURLAction { url in
+            ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
+        })
     }
 }
 
@@ -309,7 +314,7 @@ private struct CodeBlockView: View {
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
                 } label: {
-                    Label(copied ? "Kopiert" : "Kopieren", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? L("Kopiert", "Copied") : L("Kopieren", "Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .contentShape(Rectangle())

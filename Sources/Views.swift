@@ -73,7 +73,7 @@ struct LivePill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Dein Bildschirm wird bei jeder Frage mitgeschickt. Klicken zum Beenden.")
+        .help(L("Dein Bildschirm wird bei jeder Frage mitgeschickt. Klicken zum Beenden.", "Your screen is sent with every question. Click to stop."))
     }
 }
 
@@ -91,8 +91,8 @@ struct HeaderView: View {
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
             Spacer(minLength: 0)
-            GlassCircleButton(symbol: "square.and.pencil", size: 26, help: "Neuer Chat (⌘N)") { state.newChat() }
-            GlassCircleButton(symbol: "xmark", size: 26, help: "Ausblenden (Esc)") { state.requestHide?() }
+            GlassCircleButton(symbol: "square.and.pencil", size: 26, help: L("Neuer Chat (⌘N)", "New chat (⌘N)")) { state.newChat() }
+            GlassCircleButton(symbol: "xmark", size: 26, help: L("Ausblenden (Esc)", "Hide (Esc)")) { state.requestHide?() }
         }
         .padding(.leading, 18)
         .padding(.trailing, 11)
@@ -252,7 +252,7 @@ struct MessageView: View, Equatable {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Antwort kopieren")
+                    .help(L("Antwort kopieren", "Copy answer"))
                     .opacity(hover || copied ? 1 : 0)
                 }
             }
@@ -269,9 +269,9 @@ struct InputCard: View {
     @State private var editorHeight: CGFloat = 20
 
     private var placeholder: String {
-        if !state.attachments.isEmpty { return "Frag etwas dazu …" }
-        if state.isSharing { return "Frag etwas zu deinem Bildschirm …" }
-        return state.isExpanded ? "Antworten …" : "Frag irgendwas …"
+        if !state.attachments.isEmpty { return L("Frag etwas dazu …", "Ask about this …") }
+        if state.isSharing { return L("Frag etwas zu deinem Bildschirm …", "Ask about your screen …") }
+        return state.isExpanded ? L("Antworten …", "Reply …") : L("Frag irgendwas …", "Ask anything …")
     }
 
     var body: some View {
@@ -299,7 +299,9 @@ struct InputCard: View {
                 GlassCircleButton(
                     symbol: "rectangle.leadinghalf.inset.filled",
                     selected: state.showToolbar,
-                    help: state.showToolbar ? "Werkzeugleiste schließen" : "Werkzeugleiste: Screenshot, Bildschirm teilen, Text markieren"
+                    help: state.showToolbar
+                        ? L("Werkzeugleiste schließen", "Close toolbar")
+                        : L("Werkzeugleiste: Screenshot, Bildschirm teilen, Text markieren", "Toolbar: screenshot, share screen, mark text")
                 ) {
                     if state.showToolbar { state.closeToolbar() } else { state.showToolbar = true }
                 }
@@ -322,7 +324,7 @@ struct InputCard: View {
                 .buttonStyle(LiquidPress())
                 .disabled(!state.canSend && !state.isStreaming)
                 .opacity(state.canSend || state.isStreaming ? 1 : 0.28)
-                .help(state.isStreaming ? "Stoppen" : "Senden (↩)")
+                .help(state.isStreaming ? L("Stoppen", "Stop") : L("Senden (↩)", "Send (↩)"))
             }
         }
         .padding(.horizontal, 12)
@@ -384,7 +386,7 @@ struct ModelPill: View {
         }
         .buttonStyle(LiquidPress())
         .onHover { hover = $0 }
-        .help("Modell wählen")
+        .help(L("Modell wählen", "Choose model"))
     }
 }
 
@@ -448,7 +450,7 @@ struct AttachmentChip: View {
             }
             .buttonStyle(.plain)
             .offset(x: 5, y: -5)
-            .help("Entfernen")
+            .help(L("Entfernen", "Remove"))
         }
     }
 }
@@ -460,9 +462,21 @@ struct HintView: View {
     private var message: String {
         switch hint {
         case .screenRecording:
-            return "Damit Jarvis deinen Bildschirm sehen kann, erlaube „Jarvis“ unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme. Danach einmal neu starten."
+            return L(
+                "Damit Jarvis deinen Bildschirm sehen kann, erlaube „Jarvis“ unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme. Danach einmal neu starten.",
+                "To let Jarvis see your screen, allow “Jarvis” under System Settings → Privacy & Security → Screen Recording. Then restart it once.")
         case .accessibility:
-            return "Markiere Text und drücke ⌘C, dann landet er hier. Mit der Erlaubnis unter Datenschutz & Sicherheit → Bedienungshilfen reicht das Markieren allein."
+            return L(
+                "Markiere Text und drücke ⌘C, dann landet er hier. Mit der Erlaubnis unter Datenschutz & Sicherheit → Bedienungshilfen reicht das Markieren allein.",
+                "Select text and press ⌘C, and it lands here. With the permission under Privacy & Security → Accessibility, selecting alone is enough.")
+        case .needsClaudeCode:
+            return L(
+                "Jarvis braucht Claude Code: Installiere es, melde dich einmal an und klicke dann auf „Erneut versuchen“.",
+                "Jarvis needs Claude Code: install it, sign in once, then click “Try again”.")
+        case .needsLogin:
+            return L(
+                "Jarvis ist noch nicht mit Claude verbunden: Klicke auf „Claude verbinden“, melde dich im Terminal an (falls nötig mit /login) und klicke dann auf „Erneut versuchen“.",
+                "Jarvis isn’t connected to Claude yet: click “Connect Claude”, sign in in Terminal (type /login if it doesn’t ask), then click “Try again”.")
         case .info(let text):
             return text
         }
@@ -477,17 +491,23 @@ struct HintView: View {
             HStack(spacing: 6) {
                 switch hint {
                 case .screenRecording:
-                    GlassTextButton(title: "Einstellungen öffnen") { AppActions.openSettings(pane: "Privacy_ScreenCapture") }
+                    GlassTextButton(title: L("Einstellungen öffnen", "Open Settings")) { AppActions.openSettings(pane: "Privacy_ScreenCapture") }
                 case .accessibility:
-                    GlassTextButton(title: "Einstellungen öffnen") { AppActions.openSettings(pane: "Privacy_Accessibility") }
+                    GlassTextButton(title: L("Einstellungen öffnen", "Open Settings")) { AppActions.openSettings(pane: "Privacy_Accessibility") }
+                case .needsClaudeCode:
+                    GlassTextButton(title: L("Claude Code holen", "Get Claude Code")) { AppActions.openClaudeCodePage() }
+                    GlassTextButton(title: L("Erneut versuchen", "Try again")) { state.retryAfterSetup() }
+                case .needsLogin:
+                    GlassTextButton(title: L("Claude verbinden", "Connect Claude")) { state.connectClaude() }
+                    GlassTextButton(title: L("Erneut versuchen", "Try again")) { state.retryAfterSetup() }
                 case .info:
                     EmptyView()
                 }
                 if hint == .screenRecording {
-                    GlassTextButton(title: "Neu starten") { AppActions.relaunch() }
+                    GlassTextButton(title: L("Neu starten", "Restart")) { AppActions.relaunch() }
                 }
                 Spacer(minLength: 0)
-                GlassCircleButton(symbol: "xmark", size: 22, help: "Hinweis schließen") { state.hint = nil }
+                GlassCircleButton(symbol: "xmark", size: 22, help: L("Hinweis schließen", "Close notice")) { state.hint = nil }
             }
         }
         .padding(.horizontal, 4)
@@ -556,18 +576,23 @@ struct ToolbarView: View {
             // The one that stands out: hand the conversation over to the Claude app.
             GlassCircleButton(
                 symbol: "arrow.up.forward.app", glyph: ClaudeMark.image, prominent: true, size: 42,
-                help: "An Claude übergeben: öffnet diesen Chat als neuen Chat in der Claude-App"
+                help: L(
+                    "An Claude übergeben: öffnet diesen Chat als neuen Chat in der Claude-App",
+                    "Hand over to Claude: opens this chat as a new chat in the Claude app")
             ) { state.transferToClaude() }
 
             GlassCircleButton(
                 symbol: "camera.viewfinder", size: 42,
-                help: "Bereich aufnehmen: der Screenshot landet als Kontext im Chat"
+                help: L(
+                    "Bereich aufnehmen: der Screenshot landet als Kontext im Chat",
+                    "Capture an area: the screenshot lands in the chat as context")
             ) { state.captureRegion() }
 
             GlassCircleButton(
                 symbol: state.isSharing ? "dot.radiowaves.left.and.right" : "display",
                 active: state.isSharing, size: 42,
-                help: state.isSharing ? "Bildschirm teilen beenden" : "Bildschirm live teilen"
+                help: state.isSharing
+                    ? L("Bildschirm teilen beenden", "Stop sharing the screen") : L("Bildschirm live teilen", "Share the screen live")
             ) {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { state.toggleShare() }
             }
@@ -575,7 +600,9 @@ struct ToolbarView: View {
             GlassCircleButton(
                 symbol: "character.cursor.ibeam",
                 active: state.isMarking, size: 42,
-                help: state.isMarking ? "Text markieren beenden" : "Text markieren: markierter Text landet als Kontext im Chat"
+                help: state.isMarking
+                    ? L("Text markieren beenden", "Stop marking text")
+                    : L("Text markieren: markierter Text landet als Kontext im Chat", "Mark text: selected text lands in the chat as context")
             ) {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { state.toggleMarking() }
             }
@@ -585,7 +612,7 @@ struct ToolbarView: View {
                 .frame(width: 20, height: 1)
                 .padding(.vertical, 2)
 
-            GlassCircleButton(symbol: "xmark", size: 30, help: "Werkzeugleiste schließen") { state.closeToolbar() }
+            GlassCircleButton(symbol: "xmark", size: 30, help: L("Werkzeugleiste schließen", "Close toolbar")) { state.closeToolbar() }
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(GlassSurface(radius: Self.size.width / 2))

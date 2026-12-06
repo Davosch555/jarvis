@@ -58,6 +58,15 @@ final class PanelController: NSObject, NSWindowDelegate {
         super.init()
         panel.delegate = self
 
+        // The window keeps the size the user gave it, also across restarts.
+        if defaults.object(forKey: "width") != nil {
+            width = min(max(CGFloat(defaults.double(forKey: "width")), 320), 4000)
+        }
+        if defaults.object(forKey: "chatHeight") != nil {
+            chatHeight = min(max(CGFloat(defaults.double(forKey: "chatHeight")), 200), 4000)
+        }
+        panel.setContentSize(NSSize(width: width, height: state.compactHeight))
+
         if defaults.object(forKey: "originX") != nil {
             panel.setFrameOrigin(
                 NSPoint(x: defaults.double(forKey: "originX"), y: defaults.double(forKey: "originY")))
@@ -116,6 +125,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         if let visible = screen(for: frame)?.visibleFrame {
             let margin: CGFloat = 8
             if frame.height > visible.height - 2 * margin { frame.size.height = visible.height - 2 * margin }
+            // Never wider than the screen, and never hanging over its left or right edge.
+            if frame.width > visible.width - 2 * margin { frame.size.width = visible.width - 2 * margin }
+            if frame.maxX > visible.maxX - margin { frame.origin.x = visible.maxX - margin - frame.width }
+            if frame.minX < visible.minX + margin { frame.origin.x = visible.minX + margin }
             if frame.maxY > visible.maxY - margin { frame.origin.y = visible.maxY - margin - frame.height }
             if frame.minY < visible.minY + margin { frame.origin.y = visible.minY + margin }
         }
@@ -163,10 +176,12 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// Brings the window up. Without `focus` it appears but leaves the keyboard where it is.
     func show(focus: Bool) {
+        // After "Hide Jarvis" (⌘H) the app is hidden; bring its windows back without activating it.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if !panel.isVisible {
-            // Every time it opens, it opens in its standard size.
-            width = Self.defaultWidth
-            chatHeight = Self.defaultChatHeight
+            // No Claude Code on this Mac yet? Say so right away (a quick look at the disk, no network).
+            state.checkClaudeInstalled()
+            // It opens in the size and place it was left in (applyMode keeps it inside the screen).
             if let screen = Self.mouseScreen() {
                 let overlap = screen.visibleFrame.intersection(panel.frame)
                 let mostlyOnScreen = overlap.width * overlap.height > panel.frame.width * panel.frame.height * 0.6
@@ -273,9 +288,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     func windowDidEndLiveResize(_ notification: Notification) {
         // Only remember sizes the user dragged, not our own grow/shrink animation.
         guard !programmaticResize else { return }
-        // (Kept only while the window stays open.)
         width = panel.frame.width
-        if expanded { chatHeight = panel.frame.height }
+        defaults.set(Double(width), forKey: "width")
+        if expanded {
+            chatHeight = panel.frame.height
+            defaults.set(Double(chatHeight), forKey: "chatHeight")
+        }
         panel.invalidateShadow()
     }
 
@@ -375,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotKey = HotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey)) { [weak self] in
             self?.controller.toggle()
         }
+        setupMainMenu()
         setupStatusItem()
         installKeyMonitor()
 
@@ -392,9 +411,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(true, forKey: "launchedBefore")
     }
 
+    /// A click on the Dock icon brings up the chat, like the hotkey. (Handled here, so AppKit does nothing more.)
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         controller.show(focus: true)
         return false
+    }
+
+    /// Closing the chat only hides it; Jarvis keeps running until it is quit.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// However Jarvis is quit (⌘Q, Dock, menu bar), a running `claude` process is stopped with it.
+    /// The chat's transcript (with its screenshots) is deleted once `claude` has exited.
+    func applicationWillTerminate(_ notification: Notification) {
+        state.endForQuit()
     }
 
     // MARK: Keyboard inside the chat window
@@ -440,6 +469,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Main menu
+
+    /// The app's menus while it is active. Inside the chat window the key monitor above answers
+    /// ⌘N, ⌘W, ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z and ⇧⌘Z first and swallows them, so each shortcut fires once;
+    /// the menu items take over for those keys in any other window (e.g. the About panel).
+    private func setupMainMenu() {
+        let main = NSMenu()
+
+        let appMenu = NSMenu()
+        let about = NSMenuItem(title: L("Über Jarvis", "About Jarvis"), action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        appMenu.addItem(about)
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: L("Jarvis ausblenden", "Hide Jarvis"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: L("Jarvis beenden", "Quit Jarvis"), action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        addSubmenu(appMenu, title: "Jarvis", to: main)
+
+        let edit = NSMenu(title: L("Bearbeiten", "Edit"))
+        edit.addItem(NSMenuItem(title: L("Widerrufen", "Undo"), action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: L("Wiederholen", "Redo"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: L("Ausschneiden", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: L("Kopieren", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: L("Einsetzen", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: L("Alles auswählen", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        addSubmenu(edit, title: edit.title, to: main)
+
+        let window = NSMenu(title: L("Fenster", "Window"))
+        let fresh = NSMenuItem(title: L("Neuer Chat", "New Chat"), action: #selector(newChat), keyEquivalent: "n")
+        fresh.target = self
+        window.addItem(fresh)
+        window.addItem(NSMenuItem(title: L("Schließen", "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        addSubmenu(window, title: window.title, to: main)
+
+        NSApp.mainMenu = main
+    }
+
+    private func addSubmenu(_ submenu: NSMenu, title: String, to menu: NSMenu) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        menu.addItem(item)
+    }
+
+    @objc private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
     // MARK: Menu bar
 
     private func setupStatusItem() {
@@ -455,43 +537,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let open = NSMenuItem(title: "Jarvis öffnen", action: #selector(openPanel), keyEquivalent: " ")
+        let open = NSMenuItem(title: L("Jarvis öffnen", "Open Jarvis"), action: #selector(openPanel), keyEquivalent: " ")
         open.keyEquivalentModifierMask = [.option]
         open.target = self
         menu.addItem(open)
 
-        let fresh = NSMenuItem(title: "Neuer Chat", action: #selector(newChat), keyEquivalent: "")
+        let fresh = NSMenuItem(title: L("Neuer Chat", "New Chat"), action: #selector(newChat), keyEquivalent: "")
         fresh.target = self
         menu.addItem(fresh)
 
         menu.addItem(.separator())
 
-        let tools = NSMenuItem(title: "Werkzeugleiste", action: #selector(toggleToolbar), keyEquivalent: "")
+        let tools = NSMenuItem(title: L("Werkzeugleiste", "Toolbar"), action: #selector(toggleToolbar), keyEquivalent: "")
         tools.target = self
         tools.state = state.showToolbar ? .on : .off
         menu.addItem(tools)
 
-        let share = NSMenuItem(title: "Bildschirm teilen", action: #selector(toggleShare), keyEquivalent: "")
+        let share = NSMenuItem(title: L("Bildschirm teilen", "Share Screen"), action: #selector(toggleShare), keyEquivalent: "")
         share.target = self
         share.state = state.isSharing ? .on : .off
         menu.addItem(share)
 
         if hotKey?.registered == false {
             menu.addItem(.separator())
-            let warn = NSMenuItem(title: "⌥Leertaste ist von einer anderen App belegt", action: nil, keyEquivalent: "")
+            let warn = NSMenuItem(
+                title: L("⌥Leertaste ist von einer anderen App belegt", "⌥Space is taken by another app"), action: nil, keyEquivalent: "")
             warn.isEnabled = false
             menu.addItem(warn)
         }
 
         menu.addItem(.separator())
 
-        let login = NSMenuItem(title: "Beim Anmelden starten", action: #selector(toggleLogin), keyEquivalent: "")
+        let login = NSMenuItem(title: L("Beim Anmelden starten", "Open at Login"), action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         menu.addItem(login)
 
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Jarvis beenden", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L("Jarvis beenden", "Quit Jarvis"), action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
     }
@@ -521,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Autostart konnte nicht geändert werden"
+            alert.messageText = L("Autostart konnte nicht geändert werden", "Couldn’t change Open at Login")
             alert.informativeText = error.localizedDescription
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
@@ -539,6 +622,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 enum AppActions {
     static func openSettings(pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Where people without Claude Code can get it.
+    static func openClaudeCodePage() {
+        if let url = URL(string: "https://claude.com/claude-code") {
             NSWorkspace.shared.open(url)
         }
     }

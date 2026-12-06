@@ -20,8 +20,8 @@ enum ScreenCapture {
         case encoding
         var errorDescription: String? {
             switch self {
-            case .noDisplay: return "Kein Bildschirm gefunden."
-            case .encoding: return "Das Bild konnte nicht verarbeitet werden."
+            case .noDisplay: return L("Kein Bildschirm gefunden.", "No screen found.")
+            case .encoding: return L("Das Bild konnte nicht verarbeitet werden.", "Couldn't process the picture.")
             }
         }
     }
@@ -153,7 +153,11 @@ final class SelectionWatcher {
         let pasteboard = NSPasteboard.general
         if pasteboard.changeCount != lastChangeCount {
             lastChangeCount = pasteboard.changeCount
-            if pasteboard.changeCount != Clipboard.ownChangeCount,
+            // Skip what password managers mark as secret or temporary (nspasteboard.org convention).
+            let secret = pasteboard.types?.contains {
+                $0.rawValue == "org.nspasteboard.ConcealedType" || $0.rawValue == "org.nspasteboard.TransientType"
+            } ?? false
+            if pasteboard.changeCount != Clipboard.ownChangeCount, !secret,
                 let copied = pasteboard.string(forType: .string), emit(copied)
             {
                 return
