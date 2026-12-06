@@ -16,8 +16,12 @@ already have on your Mac — no API key, no separate account.
 - **⌥ Space** shows or hides the bar from anywhere. It floats above all windows and full-screen apps.
 - The bar grows into a small chat window once you ask something. Drag it anywhere, resize it,
   press **Esc** to put it away. It always reopens in its standard size.
+- The message field wraps long text and grows line by line as you type; after about ten lines it scrolls inside.
 - **Model slider**: one small box to pick Haiku, Sonnet, Opus or Fable. Reasoning effort is fixed to medium.
 - **Toolbar** (the button at the bottom left of the bar) opens a fixed glass toolbar at the left edge of the screen:
+  - **Hand over to Claude** (the highlighted button at the top) — opens the conversation so far as a new chat
+    in the Claude desktop app, so you can continue there. Long conversations are put in the clipboard instead,
+    ready to paste. While the screen is shared, a fresh picture of it is copied as well.
   - **Area screenshot** — drag a rectangle, the picture lands in the chat as context.
   - **Live screen sharing** — every question you ask carries a fresh picture of your screen
     (a still image per question, not a video stream; Jarvis's own windows are left out).
@@ -80,6 +84,7 @@ macOS ties these permissions to the exact build, so a rebuilt app asks again.
 | --- | --- |
 | ⌥ Space | Show / hide Jarvis |
 | ↩ | Send |
+| ⇧↩ or ⌥↩ | New line |
 | Esc | Close the model box, then the toolbar, then the window |
 | ⌘N | New chat |
 | ⌘W | Hide the window |
@@ -106,9 +111,14 @@ The glass look is the system blur (`NSVisualEffectView`) with highlights drawn o
 | `Sources/ChatState.swift` | Conversation state, talking to the `claude` tool |
 | `Sources/Views.swift` | Chat window, model box, toolbar |
 | `Sources/Glass.swift` | Glass surfaces, buttons, slider, animations |
+| `Sources/Editor.swift` | The growing message field |
 | `Sources/Tools.swift` | Screenshots and marked text |
 | `Sources/Markdown.swift` | Markdown rendering |
 
 ## License
 
 [MIT](LICENSE)
+
+Claude and the Claude mark are trademarks of Anthropic. The mark on the hand-over button is not part of this
+project: Jarvis reads it at run time from the Claude app installed on your Mac and shows a plain arrow if that
+app is missing.

@@ -65,7 +65,11 @@ final class ChatState: ObservableObject {
     /// Effort is not a setting any more: always medium.
     static let effort = "medium"
 
-    enum Hint { case screenRecording, accessibility }
+    enum Hint: Equatable {
+        case screenRecording, accessibility
+        /// A short notice, e.g. after handing the chat over to Claude.
+        case info(String)
+    }
 
     @Published var messages: [ChatMessage] = []
     @Published var input = ""
@@ -262,6 +266,114 @@ final class ChatState: ObservableObject {
         hint = .screenRecording
         requestShow?(true)
         return false
+    }
+
+    // MARK: Hand over to the Claude app
+
+    /// The Claude app opens a new chat with this much text filled in (its own "Ask Claude" service uses the same link).
+    private static let transferLimit = 12_000
+
+    /// The conversation so far as plain text, ready to continue elsewhere.
+    func transferText() -> String {
+        var parts: [String] = []
+        for message in messages {
+            switch message.role {
+            case .user:
+                var block = "**Ich:** " + message.text
+                if let quote = message.quote {
+                    block += "\n\n> " + quote.replacingOccurrences(of: "\n", with: "\n> ")
+                }
+                if !message.thumbnails.isEmpty {
+                    block += "\n\n_(Dazu gehörte ein Bildschirmfoto, das hier nicht enthalten ist.)_"
+                }
+                parts.append(block)
+            case .assistant:
+                guard !message.isError, !message.text.isEmpty else { continue }
+                parts.append("**Jarvis:** " + message.text)
+            }
+        }
+
+        var draft = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        for attachment in attachments {
+            if case .text(let marked) = attachment.kind {
+                draft = "> " + marked.replacingOccurrences(of: "\n", with: "\n> ") + (draft.isEmpty ? "" : "\n\n" + draft)
+            }
+        }
+        guard !parts.isEmpty else { return draft }
+        var text = "Ich habe dieses Gespräch mit meinem Assistenten Jarvis geführt und möchte hier daran anknüpfen.\n\n"
+        text += parts.joined(separator: "\n\n")
+        if !draft.isEmpty { text += "\n\n**Ich:** " + draft }
+        return text
+    }
+
+    /// Link that makes the Claude app open a new chat, with `text` filled in when given.
+    static func claudeURL(prefill text: String?) -> URL? {
+        var components = URLComponents()
+        components.scheme = "claude"
+        components.host = "claude.ai"
+        components.path = "/new"
+        var items: [URLQueryItem] = []
+        if let text, !text.isEmpty { items.append(URLQueryItem(name: "q", value: text)) }
+        items.append(URLQueryItem(name: "surface", value: "chat"))
+        components.queryItems = items
+        // A literal "+" would arrive as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url
+    }
+
+    /// Opens this conversation as a new chat in the Claude app. Short conversations are filled in
+    /// directly; long ones wait in the clipboard. While the screen is shared, a fresh picture of it
+    /// is put in the clipboard as well, ready to paste.
+    func transferToClaude() {
+        let text = transferText()
+        let fits = text.utf8.count <= Self.transferLimit
+        // (The link must not start with "/": the Claude app would read that as a command.)
+        let prefill = fits && !text.hasPrefix("/") ? text : nil
+        guard let url = Self.claudeURL(prefill: prefill), NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
+            showInfo("Die Claude-App wurde auf diesem Mac nicht gefunden.")
+            return
+        }
+
+        if prefill == nil, !text.isEmpty {
+            Clipboard.copy(text)
+            NSWorkspace.shared.open(url)
+            showInfo("Der Chat liegt in der Zwischenablage. Drücke in Claude ⌘V, um ihn einzufügen.")
+            return
+        }
+
+        guard isSharing, ScreenCapture.hasPermission else {
+            NSWorkspace.shared.open(url)
+            showInfo(text.isEmpty ? "Neuer Chat in Claude geöffnet." : "Der Chat wurde an Claude übergeben.")
+            return
+        }
+
+        let target = ScreenCapture.currentTarget()
+        Task { [weak self] in
+            let shot = try? await ScreenCapture.capture(target)
+            await MainActor.run {
+                guard let self else { return }
+                var copied = false
+                if let shot, let image = NSImage(data: shot.jpeg) {
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.writeObjects([image])
+                    Clipboard.markOwn()
+                }
+                NSWorkspace.shared.open(url)
+                self.showInfo(
+                    copied
+                        ? "An Claude übergeben. Ein Foto deines Bildschirms liegt in der Zwischenablage: in Claude ⌘V drücken."
+                        : "Der Chat wurde an Claude übergeben.")
+            }
+        }
+    }
+
+    private func showInfo(_ text: String) {
+        let notice = Hint.info(text)
+        hint = notice
+        requestShow?(false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
+            if self?.hint == notice { self?.hint = nil }
+        }
     }
 
     private func setMarkedText(_ text: String) {

@@ -266,7 +266,7 @@ struct MessageView: View, Equatable {
 
 struct InputCard: View {
     @ObservedObject var state: ChatState
-    @FocusState private var focused: Bool
+    @State private var editorHeight: CGFloat = 20
 
     private var placeholder: String {
         if !state.attachments.isEmpty { return "Frag etwas dazu …" }
@@ -286,19 +286,14 @@ struct InputCard: View {
                 AttachmentStrip(state: state)
             }
 
-            TextField(
-                "", text: $state.input,
-                prompt: Text(placeholder).foregroundColor(Color.white.opacity(0.72)), axis: .vertical
-            )
-                .textFieldStyle(.plain)
-                .font(.system(size: 16))
-                .lineLimit(1...6)
-                .focused($focused)
-                .onSubmit {
-                    state.send()
-                    focused = true
-                }
-                .padding(.horizontal, 4)
+            // Grows line by line up to about ten lines, then scrolls inside.
+            MessageEditor(
+                text: $state.input, height: $editorHeight, placeholder: placeholder,
+                focusTick: state.focusTick, maxHeight: 200
+            ) {
+                state.send()
+            }
+            .frame(height: editorHeight)
 
             HStack(spacing: 6) {
                 GlassCircleButton(
@@ -315,7 +310,7 @@ struct InputCard: View {
 
                 Button {
                     if state.isStreaming { state.stop() } else { state.send() }
-                    focused = true
+                    state.focusTick += 1
                 } label: {
                     Image(systemName: state.isStreaming ? "stop.fill" : "arrow.up")
                         .font(.system(size: state.isStreaming ? 10 : 13.5, weight: .bold))
@@ -359,8 +354,6 @@ struct InputCard: View {
             if state.isStreaming { StreamGlow().transition(.opacity) }
         }
         .animation(.easeInOut(duration: 0.35), value: state.isStreaming)
-        .onAppear { focused = true }
-        .onChange(of: state.focusTick) { _, _ in focused = true }
     }
 }
 
@@ -470,6 +463,8 @@ struct HintView: View {
             return "Damit Jarvis deinen Bildschirm sehen kann, erlaube „Jarvis“ unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme. Danach einmal neu starten."
         case .accessibility:
             return "Markiere Text und drücke ⌘C, dann landet er hier. Mit der Erlaubnis unter Datenschutz & Sicherheit → Bedienungshilfen reicht das Markieren allein."
+        case .info(let text):
+            return text
         }
     }
 
@@ -480,11 +475,13 @@ struct HintView: View {
                 .foregroundStyle(Color.white.opacity(0.74))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                GlassTextButton(title: "Einstellungen öffnen") {
-                    switch hint {
-                    case .screenRecording: AppActions.openSettings(pane: "Privacy_ScreenCapture")
-                    case .accessibility: AppActions.openSettings(pane: "Privacy_Accessibility")
-                    }
+                switch hint {
+                case .screenRecording:
+                    GlassTextButton(title: "Einstellungen öffnen") { AppActions.openSettings(pane: "Privacy_ScreenCapture") }
+                case .accessibility:
+                    GlassTextButton(title: "Einstellungen öffnen") { AppActions.openSettings(pane: "Privacy_Accessibility") }
+                case .info:
+                    EmptyView()
                 }
                 if hint == .screenRecording {
                     GlassTextButton(title: "Neu starten") { AppActions.relaunch() }
@@ -552,10 +549,16 @@ struct ModelBoxView: View {
 
 struct ToolbarView: View {
     @ObservedObject var state: ChatState
-    static let size = NSSize(width: 60, height: 222)
+    static let size = NSSize(width: 60, height: 272)
 
     var body: some View {
         VStack(spacing: 8) {
+            // The one that stands out: hand the conversation over to the Claude app.
+            GlassCircleButton(
+                symbol: "arrow.up.forward.app", glyph: ClaudeMark.image, prominent: true, size: 42,
+                help: "An Claude übergeben: öffnet diesen Chat als neuen Chat in der Claude-App"
+            ) { state.transferToClaude() }
+
             GlassCircleButton(
                 symbol: "camera.viewfinder", size: 42,
                 help: "Bereich aufnehmen: der Screenshot landet als Kontext im Chat"

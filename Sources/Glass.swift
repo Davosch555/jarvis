@@ -197,6 +197,8 @@ struct GlassControl<S: InsettableShape>: ViewModifier {
     var active = false
     var selected = false
     var hover = false
+    /// The one control that should catch the eye: a bright, almost solid drop.
+    var prominent = false
 
     func body(content: Content) -> some View {
         let top: Double = selected ? 0.52 : (hover ? 0.42 : 0.30)
@@ -208,10 +210,13 @@ struct GlassControl<S: InsettableShape>: ViewModifier {
                         ? AnyShapeStyle(LinearGradient(colors: [Mint.ice, Mint.glow], startPoint: .top, endPoint: .bottom))
                         : AnyShapeStyle(
                             LinearGradient(
-                                colors: [Color.white.opacity(top), Color.white.opacity(bottom)],
+                                colors: prominent
+                                    ? [Color.white.opacity(hover ? 1.0 : 0.96), Color.white.opacity(hover ? 0.92 : 0.82)]
+                                    : [Color.white.opacity(top), Color.white.opacity(bottom)],
                                 startPoint: .top, endPoint: .bottom))
                 )
                 .shadow(color: Color.black.opacity(0.14), radius: 4, y: 2)
+                .shadow(color: prominent ? Color.white.opacity(0.35) : .clear, radius: 6)
             )
             .overlay(
                 shape.strokeBorder(
@@ -238,10 +243,54 @@ struct LiquidPress: ButtonStyle {
     }
 }
 
+/// The Claude mark for the "hand over to Claude" button. It is read from the Claude app installed on
+/// this Mac (its menu bar glyph) and only recoloured, so nothing of it ships with Jarvis.
+enum ClaudeMark {
+    static let image: NSImage? = {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop")
+        else { return nil }
+        for name in ["TrayIconTemplate@3x.png", "TrayIconTemplate@2x.png", "TrayIconTemplate.png"] {
+            let url = app.appendingPathComponent("Contents/Resources/\(name)")
+            guard let source = NSImage(contentsOf: url),
+                let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            else { continue }
+            let trimmed = trim(cgImage) ?? cgImage
+            let image = NSImage(cgImage: trimmed, size: NSSize(width: trimmed.width, height: trimmed.height))
+            image.isTemplate = true
+            return image
+        }
+        return nil
+    }()
+
+    /// Cuts away the transparent margin around the glyph.
+    private static func trim(_ image: CGImage) -> CGImage? {
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard
+            let context = CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width where pixels[(y * width + x) * 4 + 3] > 8 {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        return image.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+    }
+}
+
 struct GlassCircleButton: View {
     let symbol: String
+    /// Shown instead of the symbol when given (drawn in the button's own colour).
+    var glyph: NSImage?
     var active = false
     var selected = false
+    var prominent = false
     var size: CGFloat = 32
     let help: String
     let action: () -> Void
@@ -249,11 +298,26 @@ struct GlassCircleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(active ? Color.black.opacity(0.85) : Color.white.opacity(0.96))
+            Group {
+                if let glyph {
+                    Image(nsImage: glyph)
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: size * 0.5, height: size * 0.5)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.42, weight: .semibold))
+                }
+            }
+                .foregroundStyle(
+                    prominent
+                        ? AnyShapeStyle(LinearGradient(colors: [Mint.deep, Color(red: 0.0, green: 0.52, blue: 0.44)], startPoint: .top, endPoint: .bottom))
+                        : AnyShapeStyle(active ? Color.black.opacity(0.85) : Color.white.opacity(0.96))
+                )
                 .frame(width: size, height: size)
-                .modifier(GlassControl(shape: Circle(), active: active, selected: selected, hover: hover))
+                .modifier(GlassControl(shape: Circle(), active: active, selected: selected, hover: hover, prominent: prominent))
                 .contentShape(Circle())
         }
         .buttonStyle(LiquidPress())
